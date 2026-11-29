@@ -108,6 +108,7 @@
     else if (l === 'sel') exitSel(true);
     else if (l === 'confirm') $('#confirmSheet').hidden = true;
     else if (l === 'acct') $('#acctSheet').hidden = true;
+    else if (l === 'size') { if (sizeAsk) sizeAsk(null); else $('#sizeSheet').hidden = true; }
   });
   /* history changes run one at a time: a pop that is still travelling must finish before the next push,
      otherwise the browser history and the layer list drift apart and Back leaves the app too early */
@@ -515,6 +516,51 @@
   async function captureImage(o = {}) { const raw = await grab(o); return { blob: await develop(raw, o) }; }
   async function thumbOf(blob) { const b = await createImageBitmap(blob); const t = await makeThumb(b); if (b.close) b.close(); return t; }
 
+
+  /* ---------- photo size: fit a picture under a chosen size ---------- */
+  const SIZE_PRESETS = [0, 2048, 1024, 500, 200, 100];
+  const sizeLabel = kb => !kb ? 'Original' : kb >= 1024 && kb % 1024 === 0 ? (kb / 1024) + ' MB' : kb + ' KB';
+  const photoKB = () => Math.max(0, parseInt(store.get('cc_psize', '0'), 10) || 0);
+  async function fitSize(blob, kb) {
+    if (!kb) return blob;
+    const max = kb * 1024; if (blob.size <= max) return blob;
+    const bmp = await createImageBitmap(blob);
+    const draw = k => { const c = document.createElement('canvas'); c.width = Math.max(16, Math.round(bmp.width * k)); c.height = Math.max(16, Math.round(bmp.height * k)); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); return c; };
+    try {
+      let k = 1; const first = await toBlob(draw(1), 'image/jpeg', 0.8);
+      if (first.size <= max) { /* quality alone is enough: search from the top */ }
+      else k = Math.min(1, Math.sqrt(max / first.size) * 1.15);
+      for (let guard = 0; guard < 7; guard++) {
+        const c = draw(k); let lo = 0.3, hi = 0.93, best = null;
+        for (let i = 0; i < 6; i++) { const q = (lo + hi) / 2, t = await toBlob(c, 'image/jpeg', q); if (t.size <= max) { best = t; lo = q; } else hi = q; }
+        if (best) return best;
+        k *= 0.8;
+      }
+      return await toBlob(draw(k), 'image/jpeg', 0.3);
+    } finally { if (bmp.close) bmp.close(); }
+  }
+  let sizeAsk = null;
+  /* shows the size sheet; resolves {kb, enhance} or null */
+  function pickSize({ title, current = 0, enhance = false, go = 'Done', note = '' }) {
+    return new Promise(res => {
+      let kb = current;
+      $('#sizeTitle').textContent = title; $('#sizeGo').textContent = go; $('#sizeNote').textContent = note;
+      $('#sizeEnhRow').hidden = !enhance; $('#sizeEnh').checked = false; $('#sizeKB').value = '';
+      const grid = $('#sizeGrid'); grid.replaceChildren();
+      const paint = () => { $$('#sizeGrid button').forEach(b => b.classList.toggle('on', +b.dataset.kb === kb && !$('#sizeKB').value)); };
+      SIZE_PRESETS.forEach(v => grid.append(h('button', { class: 'chip', 'data-kb': v, text: sizeLabel(v), onclick: () => { kb = v; $('#sizeKB').value = ''; paint(); } })));
+      $('#sizeKB').oninput = () => { const n = parseInt($('#sizeKB').value, 10); if (n > 0) kb = n; paint(); };
+      paint(); $('#sizeSheet').hidden = false; pushLayer('size');
+      const done = v => { $('#sizeGo').onclick = $('#sizeNo').onclick = null; sizeAsk = null; if (layers.includes('size')) popLayer('size'); $('#sizeSheet').hidden = true; res(v); };
+      sizeAsk = done;
+      $('#sizeGo').onclick = () => { const n = parseInt($('#sizeKB').value, 10); if ($('#sizeKB').value && !(n >= 10)) return alertMsg('Type a size of at least 10 KB'); done({ kb: n >= 10 ? n : kb, enhance: $('#sizeEnh').checked }); };
+      $('#sizeNo').onclick = () => done(null);
+    });
+  }
+  const paintSizeChip = () => { $('#sizeChip').textContent = 'Size: ' + sizeLabel(photoKB()); };
+  const vq = () => store.get('cc_vq', 'high') === 'low' ? 'low' : 'high';
+  const paintVq = () => { const lo = vq() === 'low'; $('#vqChip').textContent = 'Quality: ' + (lo ? 'Lowest' : 'Highest'); $('#vqChip').classList.toggle('on', lo); };
+
   /* ---------- photo ---------- */
   const stampOn = () => store.get('cc_stamp', '1') === '1';
   function paintStamp() { const on = stampOn(); $('#stampChip').classList.toggle('on', on); $('#stampTxt').textContent = on ? 'Date stamp on' : 'Date stamp off'; $('#stampChip').setAttribute('aria-pressed', on); }
@@ -526,7 +572,7 @@
     try { raw = await grab(); } catch (e) { console.error(e); alertMsg('Could not take the photo'); setBusy(false); return; }
     setBusy(false);
     try {
-      const blob = await develop(raw, { withStamp: stampOn() });
+      const blob = await fitSize(await develop(raw, { withStamp: stampOn() }), photoKB());
       await saveItem('photo', blob, await thumbOf(blob));
       toast('Saved', 1600);
     } catch (e) { console.error(e); alertMsg('Could not save the photo'); }
@@ -544,7 +590,8 @@
     else if (rec.state === 'paused') { rec.resume(); recStart = Date.now(); paintRec(); }
   }
   function rotatedVideoTracks(a) {
-    const iw = vf.videoWidth, ih = vf.videoHeight, sc = Math.min(1, 2560 / Math.max(iw, ih));
+    const low = vq() === 'low';
+    const iw = vf.videoWidth, ih = vf.videoHeight, sc = Math.min(1, (low ? 854 : 2560) / Math.max(iw, ih));
     const sw = Math.round(iw * sc), sh = Math.round(ih * sc), side = a === 90 || a === -90;
     const c = document.createElement('canvas'); c.width = side ? sh : sw; c.height = side ? sw : sh;
     const x = c.getContext('2d');
@@ -552,17 +599,17 @@
       const z = zoomMode === 'digital' && zoom > 1 ? zoom : 1;
       x.save(); x.translate(c.width / 2, c.height / 2); x.rotate(a * Math.PI / 180);
       x.drawImage(vf, iw * (1 - 1 / z) / 2, ih * (1 - 1 / z) / 2, iw / z, ih / z, -sw / 2, -sh / 2, sw, sh); x.restore();
-    }, 33);
-    return c.captureStream(30).getVideoTracks();
+    }, low ? 42 : 33);
+    return c.captureStream(low ? 24 : 30).getVideoTracks();
   }
   async function startRec() {
     if (!track || !stream) return;
     if (!micStream) { try { micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch { micStream = null; toast('Microphone is blocked, recording without sound'); } }
-    const vt = (rot !== 0 || (zoomMode === 'digital' && zoom > 1.01)) ? rotatedVideoTracks(rot) : stream.getVideoTracks();
+    const vt = (rot !== 0 || vq() === 'low' || (zoomMode === 'digital' && zoom > 1.01)) ? rotatedVideoTracks(rot) : stream.getVideoTracks();
     const ms = new MediaStream([...vt, ...(micStream ? micStream.getAudioTracks() : [])]);
     recMime = pickMime();
     try {
-      rec = new MediaRecorder(ms, { ...(recMime ? { mimeType: recMime } : {}), videoBitsPerSecond: 16000000, audioBitsPerSecond: 128000 });
+      rec = new MediaRecorder(ms, { ...(recMime ? { mimeType: recMime } : {}), videoBitsPerSecond: vq() === 'low' ? 900000 : 16000000, audioBitsPerSecond: vq() === 'low' ? 64000 : 128000 });
     } catch (e) { toast('Video recording is not supported here'); cleanupMic(); clearInterval(canvasTimer); rec = null; return; }
     recChunks = [];
     rec.ondataavailable = e => { if (e.data && e.data.size) recChunks.push(e.data); };
@@ -1315,9 +1362,9 @@ Rules: For a visiting card or similar, put each detail in fields using labels su
     $('#vCopy').hidden = it.kind !== 'text';
     $('#vPdf').hidden = !isPdf;
     $('#vBar').hidden = $('#vEnhance').hidden && $('#vCopy').hidden && $('#vPdf').hidden;
-    $('#enhBar').hidden = true;
+    $('#enhBar').hidden = true; $('#vResize').hidden = it.kind !== 'photo';
     const tr = !!it.trashed;
-    $('#vFav').hidden = tr; $('#vShare').hidden = tr; $('#vRestore').hidden = !tr;
+    $('#vFav').hidden = tr; $('#vShare').hidden = tr; $('#vRestore').hidden = !tr; $('#vResize').hidden = tr || it.kind !== 'photo';
     if (tr) { $('#vEnhance').hidden = true; $('#vBar').hidden = $('#vCopy').hidden && $('#vPdf').hidden; }
     $('#vFav').classList.toggle('on', !!it.fav);
   }
@@ -1470,6 +1517,46 @@ Rules: For a visiting card or similar, put each detail in fields using labels su
       $('#vBar').hidden = true; $('#enhBar').hidden = false; toast('Enhanced. Save it as new or overwrite.');
     } catch (e) { console.warn(e); alertMsg('Could not enhance this photo'); }
   }
+
+  async function onResize() {
+    const it = gal.view[view.i]; if (!it || it.kind !== 'photo' || !view.blob) return;
+    const pick = await pickSize({ title: 'Resize photo', current: photoKB(), enhance: true, go: 'Preview', note: 'Now ' + Math.round(view.blob.size / 1024) + ' KB' });
+    if (!pick) return;
+    toast('Working…', 8000);
+    try {
+      let out = view.blob;
+      if (pick.enhance) { const bmp = await createImageBitmap(view.blob); const c = enhanceCanvas(bmp); if (bmp.close) bmp.close(); out = await toBlob(c, 'image/jpeg', 0.93); }
+      out = await fitSize(out, pick.kb);
+      view.enh = out;
+      $('#vStage').replaceChildren(h('img', { src: URL.createObjectURL(out), alt: '' }));
+      $('#vBar').hidden = true; $('#enhBar').hidden = false;
+      toast('Now ' + Math.round(out.size / 1024) + ' KB. Save as new or overwrite.', 6000);
+    } catch (e) { console.warn(e); alertMsg('Could not resize this photo'); }
+  }
+  /* import pictures from the phone, size/enhance them, queue them for Drive */
+  async function importPhotos(files) {
+    files = [...files].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name));
+    if (!files.length) return toast('No pictures chosen');
+    const pick = await pickSize({ title: files.length === 1 ? 'Import 1 photo' : 'Import ' + files.length + ' photos', current: photoKB(), enhance: true, go: 'Save to Drive', note: 'They go straight to Drive. Nothing stays on this phone after upload.' });
+    if (!pick) return;
+    let ok = 0, bad = 0;
+    for (let i = 0; i < files.length; i++) {
+      toast('Saving ' + (i + 1) + ' of ' + files.length + '…', 20000);
+      try {
+        let blob = files[i];
+        const plain = !pick.kb && !pick.enhance && /image\/jpeg/.test(blob.type);
+        if (!plain) {
+          if (pick.enhance) { const bmp = await createImageBitmap(blob); const c = enhanceCanvas(bmp); if (bmp.close) bmp.close(); blob = await toBlob(c, 'image/jpeg', 0.93); }
+          else if (!/image\/jpeg/.test(blob.type)) { const bmp = await createImageBitmap(blob); const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height; c.getContext('2d').drawImage(bmp, 0, 0); if (bmp.close) bmp.close(); blob = await toBlob(c, 'image/jpeg', 0.93); }
+          blob = await fitSize(blob, pick.kb);
+        }
+        await saveItem('photo', blob, await thumbOf(blob)); ok++;
+        await new Promise(r => setTimeout(r, 5));
+      } catch (e) { console.warn(e); bad++; }
+    }
+    if (bad) alertMsg(bad + ' picture' + (bad > 1 ? 's' : '') + ' could not be read. ' + ok + ' saved.'); else toast(ok === 1 ? 'Saved to Drive' : ok + ' photos saved to Drive', 5000);
+    if (!$('#gallery').hidden) loadGallery();
+  }
   function cancelEnhance() { view.enh = null; showItem(); }
   async function saveEnhanced(overwrite) {
     const it = gal.view[view.i]; const out = view.enh; if (!it || !out) return;
@@ -1591,6 +1678,11 @@ Rules: For a visiting card or similar, put each detail in fields using labels su
   $('#vShare').addEventListener('click', onShare);
   $('#vDel').addEventListener('click', onDelete);
   $('#vEnhance').addEventListener('click', onEnhance);
+  $('#vResize').addEventListener('click', onResize);
+  $('#galImport').addEventListener('click', () => $('#importInput').click());
+  $('#importInput').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) importPhotos(f); });
+  $('#sizeChip').addEventListener('click', async () => { const p = await pickSize({ title: 'Photo size', current: photoKB(), go: 'Use this size', note: 'Every new photo is saved at this size or smaller.' }); if (p) { store.set('cc_psize', String(p.kb)); paintSizeChip(); toast('Photos will be ' + (p.kb ? 'under ' + sizeLabel(p.kb) : 'original size'), 3000); } });
+  $('#vqChip').addEventListener('click', () => { if (rec) return toast('Stop recording first'); store.set('cc_vq', vq() === 'low' ? 'high' : 'low'); paintVq(); toast(vq() === 'low' ? 'Lowest quality: small files' : 'Highest quality', 3000); });
   $('#enhNew').addEventListener('click', () => saveEnhanced(false));
   $('#enhOver').addEventListener('click', () => saveEnhanced(true));
   $('#enhCancel').addEventListener('click', cancelEnhance);
@@ -1631,7 +1723,7 @@ Rules: For a visiting card or similar, put each detail in fields using labels su
       navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !rec && !live) location.reload(); });
       navigator.serviceWorker.register('sw.js').catch(() => { });
     }
-    buildStrip(); paintStamp(); paintFmt(); paintRec(); updateCloudChip(); startSensor();
+    buildStrip(); paintStamp(); paintSizeChip(); paintVq(); paintFmt(); paintRec(); updateCloudChip(); startSensor();
     try { if (!isStandalone() && navigator.getInstalledRelatedApps) { const a = await navigator.getInstalledRelatedApps(); if (a && a.length) { sessionStorage.setItem('cc_skip_install', '1'); toast('Custom Camera is already installed. Open it from your home screen.', 7000); } } } catch { }
     renderOnboard();
     const lt = await idb.get('thumbs', '__latest').catch(() => null);

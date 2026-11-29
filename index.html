@@ -39,6 +39,7 @@
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
   <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/></symbol>
   <symbol id="i-restore" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 1 2.3 5.7M4 5v7h7"/></symbol>
+  <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
 </svg>
 
@@ -72,6 +73,8 @@
   </div>
 
   <div id="opts">
+    <button id="sizeChip" class="chip" data-for="photo" aria-label="Photo size">Size: Original</button>
+    <button id="vqChip" class="chip" data-for="video" aria-label="Video quality">Quality: Highest</button>
     <button id="stampChip" class="chip" data-for="photo" aria-label="Date stamp"><svg class="ic sm"><use href="#i-check"/></svg><span id="stampTxt">Date stamp</span></button>
     <div id="fmtSeg" class="seg" data-for="scan">
       <button data-fmt="image" aria-label="Save scans as images"><svg class="ic sm"><use href="#i-image"/></svg>Image</button>
@@ -124,6 +127,7 @@
   <header class="gh" id="galHead">
     <button id="galBack" class="ib" aria-label="Back"><svg class="ic"><use href="#i-back"/></svg></button>
     <h1 id="galTitle">Gallery</h1>
+    <button id="galImport" class="ib" aria-label="Import photos from this phone"><svg class="ic"><use href="#i-import"/></svg></button>
     <button id="galRefresh" class="ib" aria-label="Refresh"><svg class="ic"><use href="#i-refresh"/></svg></button>
   </header>
   <header class="gh sel" id="selHead" hidden>
@@ -159,6 +163,7 @@
   </header>
   <div id="vStage"></div>
   <div id="vBar" hidden>
+    <button id="vResize" class="big alt" hidden aria-label="Change photo size"><svg class="ic"><use href="#i-image"/></svg><span>Size</span></button>
     <button id="vEnhance" class="big alt" hidden aria-label="Enhance photo"><svg class="ic"><use href="#i-sparkle"/></svg><span>Enhance</span></button>
     <button id="vCopy" class="big alt" hidden aria-label="Copy text"><svg class="ic"><use href="#i-copy"/></svg><span>Copy text</span></button>
     <button id="vPdf" class="big alt" hidden aria-label="Open PDF"><svg class="ic"><use href="#i-pdf"/></svg><span>Open PDF</span></button>
@@ -213,6 +218,19 @@
   </div>
 </section>
 
+<input id="importInput" type="file" accept="image/*" multiple hidden>
+<section id="sizeSheet" hidden>
+  <div class="sheet">
+    <h2 id="sizeTitle">Photo size</h2>
+    <div id="sizeGrid"></div>
+    <input id="sizeKB" type="text" inputmode="numeric" autocomplete="off" placeholder="Or type a size in KB, like 80" aria-label="Size in KB">
+    <label id="sizeEnhRow" hidden><input id="sizeEnh" type="checkbox"><span>Also enhance the photo</span></label>
+    <p id="sizeNote"></p>
+    <button id="sizeGo" class="primary">Done</button>
+    <button id="sizeNo" class="ghost">Cancel</button>
+  </div>
+</section>
+
 <section id="acctSheet" hidden>
   <div class="sheet">
     <div class="qlabel">Google Drive</div>
@@ -243,7 +261,7 @@
   <button id="errClose" class="primary alt">Close</button>
 </div>
 
-<div id="ver">v24</div>
+<div id="ver">v25</div>
 <div id="toast" role="status"></div>
 
 <script src="config.js"></script>
