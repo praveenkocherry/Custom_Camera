@@ -371,3 +371,32 @@ body::after { right: 14px; bottom: calc(var(--safe-b) + 150px); border-right-wid
 #ver { font-family: var(--serif); letter-spacing: .2em; color: rgba(190,232,250,.6); }
 @keyframes breathe { 0%,100% { box-shadow: inset 0 1px 0 rgba(255,255,255,.9), inset 0 0 0 3px rgba(5,35,48,.10), 0 0 0 1px rgba(140,214,242,.35), 0 10px 30px rgba(90,180,225,.22); } 50% { box-shadow: inset 0 1px 0 rgba(255,255,255,.9), inset 0 0 0 3px rgba(5,35,48,.10), 0 0 0 9px rgba(140,214,242,.07), 0 12px 42px rgba(90,180,225,.42); } }
 #keyBtn[hidden] { display: none !important; }
+
+/* ===== v29 Champagne on Charcoal ===== */
+:root { --ch1: #E9DCBD; --ch2: #C9B27C; --ch3: #8F7A4C; --cream: #F4ECDA; --coal: #17171b; --coal2: #0e0e11; --line: rgba(201,178,124,.5);
+  --sky: linear-gradient(160deg, #3a3629, #24221c); --sky1: #E9DCBD; --sky2: #C9B27C; }
+body::before, body::after { border-color: rgba(201,178,124,.7); filter: drop-shadow(0 0 5px rgba(201,178,124,.35)); }
+button.big, .primary, .undo { position: relative; overflow: hidden; color: var(--cream); font-family: var(--serif); font-weight: 700; font-size: 34px; letter-spacing: .03em; text-shadow: 0 1px 2px rgba(0,0,0,.6);
+  background: linear-gradient(180deg, #2b2a2e 0%, #1a1a1e 55%, #131316 100%); border: 1.5px solid var(--ch2);
+  box-shadow: inset 0 1px 0 rgba(255,244,214,.22), inset 0 0 0 5px #121215, inset 0 0 0 6px rgba(201,178,124,.38), 0 0 0 1px rgba(0,0,0,.7), 0 10px 28px rgba(0,0,0,.55), 0 0 26px rgba(201,178,124,.14); }
+button.big::before, button.big::after, .primary::before, .primary::after { content: "◆"; position: absolute; top: 50%; transform: translateY(-50%); font-size: 10px; line-height: 1; color: var(--ch2); text-shadow: 0 0 8px rgba(201,178,124,.7); opacity: .9; }
+button.big::before, .primary::before { left: 13px; } button.big::after, .primary::after { right: 13px; }
+button.big::before, button.big::after { top: 50%; }
+button.big .ic, .primary .ic { color: var(--ch1); }
+button.big.alt, .primary.alt { color: var(--ch1); background: linear-gradient(180deg, #1c1c20, #111114); border-color: rgba(201,178,124,.35); }
+button.big b, .big b, .badge.fav, .tool b { background: linear-gradient(180deg, var(--ch1), var(--ch2)); color: #1b160a; border: 0; font-family: var(--ui); }
+.chip.on, .seg button.on, .tool.on, #galTabs button.on { background: linear-gradient(180deg, #3a3629, #272419); color: var(--ch1); border-color: var(--ch2); box-shadow: inset 0 0 0 1px rgba(201,178,124,.25), 0 0 14px rgba(201,178,124,.18); }
+#stripPill { background: linear-gradient(180deg, #38342a, #232018); border: 1px solid var(--ch2); box-shadow: inset 0 1px 0 rgba(255,244,214,.2), 0 0 16px rgba(201,178,124,.28); }
+#stripTrack button.on, #stripTrack button.on span { color: var(--ch1); }
+#stripTrack button { color: rgba(244,236,218,.72); }
+#setPanel, .sheet, #undoBar, #strip, .tool { background: rgba(16,16,19,.78); border-color: var(--line); box-shadow: inset 0 0 0 4px rgba(201,178,124,.05), inset 0 1px 0 rgba(255,244,214,.1), 0 18px 46px rgba(0,0,0,.6), 0 0 24px rgba(201,178,124,.1); }
+.sheet { border-top-color: var(--ch2); } .sheet::after { color: var(--ch2); text-shadow: 0 0 10px rgba(201,178,124,.7); } .sheet::before { background: linear-gradient(90deg, transparent, var(--ch2), transparent); }
+.tool { color: var(--ch1); }
+#hint, #ver { color: var(--ch1); } #ver { opacity: .7; }
+#focusRing { border-color: var(--ch1); }
+.fly { border-color: var(--ch2); }
+@keyframes breathe { 0%,100% { box-shadow: inset 0 1px 0 rgba(255,244,214,.22), inset 0 0 0 5px #121215, inset 0 0 0 6px rgba(201,178,124,.38), 0 0 0 1px rgba(0,0,0,.7), 0 10px 28px rgba(0,0,0,.55), 0 0 18px rgba(201,178,124,.12); } 50% { box-shadow: inset 0 1px 0 rgba(255,244,214,.22), inset 0 0 0 5px #121215, inset 0 0 0 6px rgba(201,178,124,.6), 0 0 0 1px rgba(0,0,0,.7), 0 10px 28px rgba(0,0,0,.55), 0 0 34px rgba(201,178,124,.3); } }
+body.recording #recBtn { border-color: #e5342c; }
+button.big { padding: 0 34px; font-size: 30px; gap: 12px; }
+button.big::before, .primary::before { left: 14px; } button.big::after, .primary::after { right: 14px; }
+#galBtn, #thumb, .thumbBtn { border: 1.5px solid var(--ch2); box-shadow: inset 0 0 0 4px #121215, inset 0 0 0 5px rgba(201,178,124,.35); }
