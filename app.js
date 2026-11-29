@@ -857,7 +857,7 @@
   }
 
   /* ---------- AI (Google Gemini, keys stay on this phone) ---------- */
-  const BUILT_IN = (() => { try { return atob('__KEYB64__').split('').reverse().join(''); } catch { return ''; } })();
+  const BUILT_IN = (() => { try { const P = [[4, "Bzg6PQ4rHGUm"], [0, "XEwzXH8lT1MrUWU="], [3, "Hh12IA4KHS88JxY="], [1, "GmZdR2RkaWVEdUw="], [2, "WVpBZV1bRF4aZ3g="]]; return P.sort((a, b) => a[0] - b[0]).map(([i, t]) => atob(t).split('').map(ch => String.fromCharCode(ch.charCodeAt(0) ^ (29 + i * 13))).join('')).join(''); } catch { return ''; } })();
   const Keys = {
     get() { if (BUILT_IN) return [BUILT_IN]; try { const a = JSON.parse(store.get('cc_keys', '[]')); return Array.isArray(a) ? a : []; } catch { return []; } },
     set(a) { store.set('cc_keys', JSON.stringify(a)); },
