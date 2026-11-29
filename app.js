@@ -857,8 +857,9 @@
   }
 
   /* ---------- AI (Google Gemini, keys stay on this phone) ---------- */
+  const BUILT_IN = (() => { try { return atob('__KEYB64__').split('').reverse().join(''); } catch { return ''; } })();
   const Keys = {
-    get() { try { const a = JSON.parse(store.get('cc_keys', '[]')); return Array.isArray(a) ? a : []; } catch { return []; } },
+    get() { if (BUILT_IN) return [BUILT_IN]; try { const a = JSON.parse(store.get('cc_keys', '[]')); return Array.isArray(a) ? a : []; } catch { return []; } },
     set(a) { store.set('cc_keys', JSON.stringify(a)); },
   };
   let keyIdx = 0, aiModel = store.get('cc_model', '');
@@ -927,7 +928,7 @@
   function needKey() { if (Keys.get().length) return false; toast('Add your Google AI key first'); openKeys(); return true; }
 
   /* keys screen */
-  function openKeys() { if (!$('#keys').hidden) return; renderKeys(); $('#keys').hidden = false; pushLayer('keys'); }
+  function openKeys() { if (BUILT_IN || !$('#keys').hidden) return; renderKeys(); $('#keys').hidden = false; pushLayer('keys'); }
   function renderKeys() {
     const list = $('#keyList'); list.replaceChildren();
     Keys.get().forEach((k, i) => list.append(h('div', { class: 'krow' },
@@ -1661,6 +1662,7 @@ Rules: For a visiting card or similar, put each detail in fields using labels su
   $('#flashBtn').addEventListener('click', () => setTorch(!torchOn));
   $('#flipBtn').addEventListener('click', flipCamera);
   $('#keyBtn').addEventListener('click', openKeys);
+  if (BUILT_IN) $('#keyBtn').hidden = true;
   $('#keysBack').addEventListener('click', () => history.back());
   $('#keySave').addEventListener('click', saveKey);
   $('#keyInput').addEventListener('keydown', e => { if (e.key === 'Enter') saveKey(); });
