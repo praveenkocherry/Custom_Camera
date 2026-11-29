@@ -260,3 +260,11 @@ body.recording #recBtn .rdot.big { background: #e5342c; border-radius: 8px; }
 #bottom { padding-bottom: calc(var(--safe-b) + 40px); }
 #opts { bottom: calc(var(--safe-b) + 176px); }
 #ver { bottom: calc(var(--safe-b) + 8px); }
+
+#acctSheet { position: fixed; inset: 0; z-index: 94; display: flex; align-items: flex-end; background: rgba(0,0,0,.55); }
+#acctSheet .sheet { display: flex; flex-direction: column; gap: 10px; }
+#acctSheet h2 { word-break: break-all; font-size: 28px; margin: 0; }
+#acctSheet p { margin: 0; font-size: 20px; }
+#acctStatus { color: #7fe3b3; font-weight: 700; } #acctStatus[data-bad="1"] { color: #ffb4ab; }
+.primary.danger { color: #ffb4ab; border-color: rgba(255,180,171,.5); }
+#confirmSheet, #acctSheet { overscroll-behavior: contain; }

@@ -94,7 +94,7 @@
   })();
 
   /* ---------- layers / back button ---------- */
-  const layers = [];
+  const layers = []; window.__layers = layers;
   let ignorePop = 0;
   window.addEventListener('popstate', () => {
     if (ignorePop > 0) { ignorePop--; return; }
@@ -107,9 +107,23 @@
     else if (l === 'rec') finishRec(true);
     else if (l === 'sel') exitSel(true);
     else if (l === 'confirm') $('#confirmSheet').hidden = true;
+    else if (l === 'acct') $('#acctSheet').hidden = true;
   });
-  function pushLayer(name) { layers.push(name); history.pushState({ l: name }, ''); }
-  function popLayer(name) { const i = layers.lastIndexOf(name); if (i >= 0) { layers.splice(i, 1); ignorePop++; history.back(); } }
+  /* history changes run one at a time: a pop that is still travelling must finish before the next push,
+     otherwise the browser history and the layer list drift apart and Back leaves the app too early */
+  let histChain = Promise.resolve();
+  const histOp = fn => { histChain = histChain.then(fn).catch(() => { }); return histChain; };
+  function pushLayer(name) { layers.push(name); histOp(() => history.pushState({ l: name }, '')); }
+  function popLayer(name) {
+    const i = layers.lastIndexOf(name); if (i < 0) return;
+    layers.splice(i, 1);
+    histOp(() => new Promise(res => {
+      ignorePop++;
+      const t = setTimeout(() => { if (ignorePop > 0) ignorePop--; res(); }, 600);
+      window.addEventListener('popstate', () => { clearTimeout(t); res(); }, { once: true });
+      history.back();
+    }));
+  }
 
   /* ---------- theme ---------- */
   document.documentElement.dataset.theme = 'dark';
@@ -124,23 +138,38 @@
       await loadScript('https://accounts.google.com/gsi/client');
       this.client = google.accounts.oauth2.initTokenClient({ client_id: CFG.GOOGLE_CLIENT_ID, scope: SCOPE, callback: () => { } });
     },
-    getToken(interactive = false) {
-      if (this.token && Date.now() < this.exp - 60000) return Promise.resolve(this.token);
-      return new Promise(async (res, rej) => {
+    getToken(interactive = false, prompt) {
+      if (this.token && Date.now() < this.exp - 60000 && prompt === undefined) return Promise.resolve(this.token);
+      if (this._tp) return this._tp;
+      const p = new Promise(async (res, rej) => {
         const tm = interactive ? 0 : setTimeout(() => rej(new Error('auth timeout')), 7000);
-        const res0 = res, rej0 = rej; res = v => { clearTimeout(tm); res0(v); }; rej = e => { clearTimeout(tm); rej0(e); };
+        const ok = v => { clearTimeout(tm); res(v); }, bad = e => { clearTimeout(tm); rej(e); };
         try {
           if (!this.configured()) throw new Error('not configured');
           if (!this.client) await this.init();
           this.client.callback = r => {
-            if (r.error) return rej(new Error('auth ' + r.error));
+            if (r.error) return bad(new Error('auth ' + r.error));
             this.token = r.access_token; this.exp = Date.now() + (+r.expires_in || 3600) * 1000;
-            store.set('cc_drive', '1'); needReconnect = false; res(this.token);
+            store.set('cc_drive', '1'); needReconnect = false; ok(this.token);
           };
-          this.client.error_callback = e => rej(new Error('auth ' + (e && e.type || 'failed')));
-          this.client.requestAccessToken({ prompt: interactive && (!this.connected() || needReconnect) ? 'consent' : '' });
-        } catch (e) { rej(e); }
+          this.client.error_callback = e => bad(new Error('auth ' + (e && e.type || 'failed')));
+          this.client.requestAccessToken({ prompt: prompt !== undefined ? prompt : (interactive && !this.connected() ? 'consent' : '') });
+        } catch (e) { bad(e); }
       });
+      this._tp = p; const clear = () => { if (this._tp === p) this._tp = null; }; p.then(clear, clear);
+      return p;
+    },
+    account() { try { return JSON.parse(store.get('cc_account', 'null')); } catch { return null; } },
+    async fetchAccount() {
+      const r = await this.api('/drive/v3/about?fields=user(emailAddress,displayName)');
+      const u = r && r.user; if (!u || !u.emailAddress) throw new Error('no account');
+      const a = { email: u.emailAddress, name: u.displayName || '' }; store.set('cc_account', JSON.stringify(a)); return a;
+    },
+    forgetData(keepToken) { ['cc_folders', 'cc_list', 'cc_account'].forEach(k => store.del(k)); if (!keepToken) { this.token = null; this.exp = 0; } },
+    disconnect() {
+      const t = this.token;
+      try { if (t && window.google && google.accounts && google.accounts.oauth2.revoke) google.accounts.oauth2.revoke(t, () => { }); } catch { }
+      store.del('cc_drive'); this.forgetData();
     },
     async api(path, opt = {}, retry = true) {
       const tok = await this.getToken();
@@ -159,7 +188,8 @@
       });
       return c.id;
     },
-    async folders() {
+    folders() { return this._fp || (this._fp = this._folders().finally(() => { this._fp = null; })); },
+    async _folders() {
       let f = null;
       try { f = JSON.parse(store.get('cc_folders', 'null')); } catch { }
       if (f && f.root && KINDS.every(k => f[k])) return f;
@@ -215,25 +245,26 @@
   const isAuthErr = e => /auth|popup|interaction|access_denied|not configured|401|403/i.test(String(e && e.message));
 
   /* ---------- upload queue ---------- */
-  let flushing = false, flushAgain = false, reauthArmed = false;
+  let flushing = false, flushAgain = false;
+  let lastReauthMsg = 0;
   function armReauth() {
-    if (reauthArmed) return; reauthArmed = true;
-    document.addEventListener('pointerup', async () => {
-      reauthArmed = false;
-      try { await Drive.getToken(true); needReconnect = false; flushQueue(); } catch { }
-      updateCloudChip();
-    }, { once: true, capture: true });
+    /* never pop a Google window on a random tap: say what is wrong and let the person tap the cloud */
+    if (Date.now() - lastReauthMsg > 60000) { lastReauthMsg = Date.now(); alertMsg('Google Drive needs reconnecting. Your photos are safe on this phone. Tap the cloud icon.'); }
   }
   async function flushQueue() {
     if (flushing) { flushAgain = true; return; }
     if (!navigator.onLine || !Drive.connected()) return;
-    flushing = true; let total = 0;
+    flushing = true; let total = 0, failed = 0;
     try {
       do {
         flushAgain = false;
         const items = await idb.all('queue');
-        for (const it of items) { await Drive.upload(it.kind, it.name, it.blob, { desc: it.desc, fav: it.fav }); await idb.del('queue', it.id); total++; }
+        for (const it of items) {
+          try { await Drive.upload(it.kind, it.name, it.blob, { desc: it.desc, fav: it.fav }); await idb.del('queue', it.id); total++; }
+          catch (e) { if (isAuthErr(e) || !navigator.onLine) throw e; console.warn('skip', it.name, e); failed++; }
+        }
       } while (flushAgain);
+      if (failed && !total) alertMsg(failed + ' file' + (failed > 1 ? 's' : '') + ' could not upload yet. I will keep trying.');
       if (total) { toast(total === 1 ? 'Saved to Drive' : total + ' files saved to Drive'); if (!$('#gallery').hidden) loadGallery(); }
     } catch (e) {
       console.warn('upload', e);
@@ -248,14 +279,60 @@
     const label = needReconnect ? 'Reconnect Google Drive' : !Drive.connected() ? 'Connect Google Drive' : n ? n + ' waiting to upload' : 'Google Drive connected';
     c.setAttribute('aria-label', label); c.title = label;
   }
-  async function connectDrive() {
-    if (!Drive.configured()) { toast('Google sign-in is not set up yet'); return false; }
-    try {
-      Drive.token = null; await Drive.getToken(true); await Drive.list('photo');
-      toast('Google Drive connected'); updateCloudChip(); renderOnboard(); flushQueue();
-      return true;
-    } catch (e) { console.warn(e); alertMsg('Could not connect to Google. ' + (e && e.message || '')); return false; }
+  const authMsg = e => { const m = String(e && e.message || ''); return /popup_closed|access_denied/.test(m) ? 'Sign-in was cancelled.' : /popup_failed/.test(m) ? 'Your browser blocked the Google window. Allow pop-ups and try again.' : /timeout/.test(m) ? 'Google did not answer. Check the internet and try again.' : 'Could not connect to Google.'; };
+  function resetForNewAccount(keepToken) {
+    Drive.forgetData(keepToken); gal.items = []; gal.trash = []; cachedList = [];
+    $('#thumb').classList.remove('has'); $('#thumbImg').removeAttribute('src');
   }
+  async function connectDrive(opt = {}) {
+    if (!Drive.configured()) { toast('Google sign-in is not set up yet'); return false; }
+    if (!navigator.onLine) { alertMsg('You are offline. Connect to the internet to sign in.'); return false; }
+    const before = Drive.account();
+    try {
+      await Drive.getToken(true, opt.switchAccount ? 'select_account' : Drive.connected() ? '' : 'consent');
+      let acct = null; try { acct = await Drive.fetchAccount(); } catch (e) { if (opt.switchAccount) throw e; }
+      if (opt.switchAccount && before && acct && before.email !== acct.email) { resetForNewAccount(true); store.set('cc_account', JSON.stringify(acct)); }
+      await Drive.list('photo');
+      needReconnect = false; updateCloudChip(); renderOnboard(); flushQueue();
+      toast(acct ? 'Connected as ' + acct.email : 'Google Drive connected');
+      if (!$('#gallery').hidden) loadGallery();
+      return true;
+    } catch (e) {
+      console.warn(e);
+      if (before && Drive.connected()) { updateCloudChip(); alertMsg(authMsg(e) + ' Still connected as ' + before.email + '.'); }
+      else alertMsg(authMsg(e));
+      return false;
+    }
+  }
+  /* ---------- account sheet (tap the cloud when connected) ---------- */
+  async function openAcct() {
+    if (!$('#acctSheet').hidden) return;
+    paintAcct(); $('#acctSheet').hidden = false; pushLayer('acct');
+    if (!navigator.onLine) return;
+    try { await Drive.fetchAccount(); needReconnect = false; }
+    catch (e) { if (isAuthErr(e) || /drive (401|403)/.test(String(e && e.message))) needReconnect = true; }
+    updateCloudChip(); if (!$('#acctSheet').hidden) paintAcct();
+  }
+  async function paintAcct() {
+    const a = Drive.account(), n = await idb.count('queue').catch(() => 0);
+    $('#acctEmail').textContent = a ? a.email : 'Google account';
+    $('#acctName').textContent = a && a.name ? a.name : '';
+    $('#acctStatus').textContent = needReconnect ? 'Sign-in expired. Tap Sign in again.' : !navigator.onLine ? 'Offline' + (n ? ' · ' + n + ' waiting to upload' : '') : n ? 'Connected · ' + n + ' waiting to upload' : 'Connected';
+    $('#acctStatus').dataset.bad = needReconnect ? '1' : '';
+    $('#acctAgain').hidden = !needReconnect;
+  }
+  const closeAcct = () => { if (!$('#acctSheet').hidden) { $('#acctSheet').hidden = true; popLayer('acct'); } };
+  $('#acctClose').addEventListener('click', closeAcct);
+  $('#acctAgain').addEventListener('click', async () => { if (await connectDrive()) paintAcct(); else paintAcct(); });
+  $('#acctSwitch').addEventListener('click', async () => { const ok = await connectDrive({ switchAccount: true }); if (ok) closeAcct(); else paintAcct(); });
+  $('#acctOut').addEventListener('click', async () => {
+    const n = await idb.count('queue').catch(() => 0), a = Drive.account();
+    const go = await confirmAsk('Disconnect Google Drive?', (a ? a.email + ' will be disconnected. ' : '') + 'Your files stay safe in Drive.' + (n ? ' ' + n + ' item' + (n > 1 ? 's' : '') + ' waiting to upload stay on this phone and upload when you connect again.' : ''), 'Disconnect');
+    if (!go) return;
+    Drive.disconnect(); needReconnect = false; resetForNewAccount(); updateCloudChip(); closeAcct(); renderOnboard();
+    if (!$('#gallery').hidden) loadGallery();
+    toast('Google Drive disconnected');
+  });
   async function saveItem(kind, blob, thumb, extra = {}) {
     const name = `${PREFIX[kind]}_${stamp()}.${extFor(blob.type)}`;
     await idb.add('queue', { kind, name, blob, created: Date.now(), fav: false, desc: extra.desc || '' });
@@ -1132,7 +1209,7 @@ Rules: For a visiting card or similar, put each detail in fields using labels su
     let remote = [], ok = false;
     if (Drive.connected() && navigator.onLine) {
       try { (await Promise.all(KINDS.map(k => Drive.list(k)))).forEach(l => remote.push(...l)); ok = true; }
-      catch (e) { console.warn(e); if (isAuthErr(e)) { needReconnect = true; updateCloudChip(); alertMsg('Google Drive needs reconnecting. Tap the cloud icon.'); } }
+      catch (e) { console.warn(e); if (isAuthErr(e)) { needReconnect = true; updateCloudChip(); alertMsg('Google Drive needs reconnecting. Tap the cloud icon.'); } else alertMsg('Could not refresh from Drive. Showing what was saved. Try again in a moment.'); }
     }
     if (!ok) remote = cachedList;
     gal.items = await mergeItems(remote);
@@ -1299,14 +1376,15 @@ Rules: For a visiting card or similar, put each detail in fields using labels su
     const done = its.filter(i => !gal.items.includes(i));
     if (done.length) showUndo(done);
   }
-  function confirmForever(n) {
+  function confirmAsk(title, text, yes) {
     return new Promise(res => {
-      $('#confirmTitle').textContent = n === 1 ? 'Delete this forever?' : `Delete ${n} items forever?`;
+      $('#confirmTitle').textContent = title; $('#confirmText').textContent = text; $('#confirmYes').textContent = yes;
       $('#confirmSheet').hidden = false; pushLayer('confirm');
       const done = v => { $('#confirmYes').onclick = $('#confirmNo').onclick = null; if (layers.includes('confirm')) popLayer('confirm'); $('#confirmSheet').hidden = true; res(v); };
       $('#confirmYes').onclick = () => done(true); $('#confirmNo').onclick = () => done(false);
     });
   }
+  const confirmForever = n => confirmAsk(n === 1 ? 'Delete this forever?' : `Delete ${n} items forever?`, 'This cannot be undone.', 'Delete forever');
   async function destroyItems(its) {
     if (!its.length || !(await confirmForever(its.length))) return;
     let failed = 0;
@@ -1469,7 +1547,8 @@ Rules: For a visiting card or similar, put each detail in fields using labels su
   $('#keySave').addEventListener('click', saveKey);
   $('#keyInput').addEventListener('keydown', e => { if (e.key === 'Enter') saveKey(); });
   $('#cloud').addEventListener('click', () => {
-    needReconnect = true; connectDrive().then(ok => { if (ok) { flushQueue(); loadGallery(); } });
+    if (!Drive.connected()) connectDrive().then(ok => { if (ok && !$('#gallery').hidden) loadGallery(); });
+    else openAcct();
   });
   $('#thumb').addEventListener('click', openGallery);
   $('#galBack').addEventListener('click', () => history.back());
