@@ -40,6 +40,7 @@
   <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/></symbol>
   <symbol id="i-restore" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 1 2.3 5.7M4 5v7h7"/></symbol>
   <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
 </svg>
 
@@ -51,9 +52,10 @@
   <div id="flash"></div>
 
   <header id="top">
-    <nav id="strip" aria-label="Modes"><div id="stripTrack"></div></nav>
+    <nav id="strip" aria-label="Modes"><div id="stripPill"></div><div id="stripTrack"></div></nav>
     <div id="tools">
       <button id="flashBtn" class="tool" aria-label="Flash" title="Flash"><svg class="ic rot"><use href="#i-flash"/></svg></button>
+      <button id="setBtn" class="tool" aria-label="Settings for this mode" title="Settings" hidden><svg class="ic rot"><use href="#i-sliders"/></svg><b id="setBadge"></b></button>
       <button id="flipBtn" class="tool" aria-label="Switch camera" title="Switch camera"><svg class="ic rot"><use href="#i-flip"/></svg></button>
       <button id="keyBtn" class="tool" aria-label="AI keys" title="AI keys"><svg class="ic rot"><use href="#i-key"/></svg></button>
       <button id="cloud" class="tool" data-state="off" aria-label="Google Drive status" title="Google Drive"><svg class="ic rot"><use href="#i-cloud"/></svg><span class="dot"></span></button>
@@ -73,6 +75,10 @@
   </div>
 
   <div id="opts">
+    <button id="undoChip" class="chip" data-for="scan" hidden aria-label="Remove last page"><svg class="ic sm"><use href="#i-back"/></svg>Undo page</button>
+  </div>
+
+  <div id="setPanel" hidden role="dialog" aria-label="Settings">
     <button id="sizeChip" class="chip" data-for="photo" aria-label="Photo size">Size: Original</button>
     <button id="vqChip" class="chip" data-for="video" aria-label="Video quality">Quality: Highest</button>
     <button id="stampChip" class="chip" data-for="photo" aria-label="Date stamp"><svg class="ic sm"><use href="#i-check"/></svg><span id="stampTxt">Date stamp</span></button>
@@ -80,7 +86,6 @@
       <button data-fmt="image" aria-label="Save scans as images"><svg class="ic sm"><use href="#i-image"/></svg>Image</button>
       <button data-fmt="pdf" aria-label="Combine scans into a PDF"><svg class="ic sm"><use href="#i-pdf"/></svg>PDF</button>
     </div>
-    <button id="undoChip" class="chip" data-for="scan" hidden aria-label="Remove last page"><svg class="ic sm"><use href="#i-back"/></svg>Undo page</button>
   </div>
 
   <footer id="bottom">
@@ -261,7 +266,7 @@
   <button id="errClose" class="primary alt">Close</button>
 </div>
 
-<div id="ver">v25</div>
+<div id="ver">v26</div>
 <div id="toast" role="status"></div>
 
 <script src="config.js"></script>

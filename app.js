@@ -557,9 +557,9 @@
       $('#sizeNo').onclick = () => done(null);
     });
   }
-  const paintSizeChip = () => { $('#sizeChip').textContent = 'Size: ' + sizeLabel(photoKB()); };
+  const paintSizeChip = () => { $('#sizeChip').textContent = 'Size: ' + sizeLabel(photoKB()); if (typeof paintSet === 'function') paintSet(); };
   const vq = () => store.get('cc_vq', 'high') === 'low' ? 'low' : 'high';
-  const paintVq = () => { const lo = vq() === 'low'; $('#vqChip').textContent = 'Quality: ' + (lo ? 'Lowest' : 'Highest'); $('#vqChip').classList.toggle('on', lo); };
+  const paintVq = () => { const lo = vq() === 'low'; $('#vqChip').textContent = 'Quality: ' + (lo ? 'Lowest' : 'Highest'); $('#vqChip').classList.toggle('on', lo); if (typeof paintSet === 'function') paintSet(); };
 
   /* ---------- photo ---------- */
   const stampOn = () => store.get('cc_stamp', '1') === '1';
@@ -567,7 +567,8 @@
   async function capturePhoto() {
     if (busy || !track) return;
     setBusy(true); flashScreen(); click();
-    try { setLatest(await makeThumb(drawRot(vf, vf.videoWidth, vf.videoHeight, rot))); pulseThumb(); } catch { }
+    try { const tb = await makeThumb(drawRot(vf, vf.videoWidth, vf.videoHeight, rot)); setLatest(tb); flyToThumb(tb); pulseThumb(); } catch { }
+    const sb = $('#shutterBtn'); sb.classList.remove('pop'); void sb.offsetWidth; sb.classList.add('pop');
     let raw;
     try { raw = await grab(); } catch (e) { console.error(e); alertMsg('Could not take the photo'); setBusy(false); return; }
     setBusy(false);
@@ -793,7 +794,7 @@
   const scanFmt = () => store.get('cc_fmt', 'image');
   function paintFmt() {
     $$('#fmtSeg button').forEach(b => { const on = b.dataset.fmt === scanFmt(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-    paintPages();
+    paintPages(); paintSet();
   }
   function paintPages() {
     const n = pages.length;
@@ -1187,6 +1188,35 @@ Rules: For a visiting card or similar, put each detail in fields using labels su
   function paintStrip() {
     const i = MODES.indexOf(mode);
     $$('#stripTrack button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+    $('#stripPill').style.transform = `translateX(${i * 100}%)`;
+    paintSet();
+  }
+  /* one settings button per mode; its badge shows the current value */
+  const SET_BADGE = () => mode === 'photo' ? (photoKB() ? (photoKB() >= 1024 ? Math.round(photoKB() / 1024) + 'M' : photoKB() + 'K') : 'MAX') : mode === 'video' ? (vq() === 'low' ? 'LOW' : 'HI') : mode === 'scan' ? (scanFmt() === 'pdf' ? 'PDF' : 'IMG') : '';
+  function paintSet() {
+    const has = ['photo', 'video', 'scan'].includes(mode);
+    $('#setBtn').hidden = !has; $('#setBadge').textContent = has ? SET_BADGE() : '';
+    if (!has) $('#setPanel').hidden = true;
+  }
+  function togglePanel(force) {
+    const p = $('#setPanel'), on = force !== undefined ? force : p.hidden;
+    if (on) { const r = $('#setBtn').getBoundingClientRect(); p.style.top = Math.max(8, r.top) + 'px'; }
+    p.hidden = !on; $('#setBtn').classList.toggle('on', on);
+  }
+  document.addEventListener('pointerdown', e => { if (!$('#setPanel').hidden && !e.target.closest('#setPanel, #setBtn, #sizeSheet')) togglePanel(false); }, true);
+  /* tiny tap feedback on every button */
+  document.addEventListener('pointerdown', e => { if (e.target.closest('button, .chip') && navigator.vibrate) navigator.vibrate(8); }, true);
+  /* the picture flies into the gallery thumbnail */
+  function flyToThumb(blob) {
+    try {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const t = $('#thumb').getBoundingClientRect(), url = URL.createObjectURL(blob);
+      const el = h('img', { src: url, class: 'fly', alt: '' }); document.body.append(el);
+      const sw = innerWidth, sh = innerHeight;
+      el.animate([{ left: sw / 2 - 90 + 'px', top: sh / 2 - 120 + 'px', width: '180px', height: '240px', opacity: 1, borderRadius: '24px' },
+        { left: t.left + 'px', top: t.top + 'px', width: t.width + 'px', height: t.height + 'px', opacity: .9, borderRadius: '22px' }],
+        { duration: 520, easing: 'cubic-bezier(.5,0,.2,1)', fill: 'forwards' }).onfinish = () => { el.remove(); URL.revokeObjectURL(url); };
+    } catch { }
   }
   function stopLoops() { clearTimeout(scanLoop); clearTimeout(qrTimer); octx.clearRect(0, 0, ov.width, ov.height); }
   function startLoops() {
@@ -1199,7 +1229,8 @@ Rules: For a visiting card or similar, put each detail in fields using labels su
     if (mode === 'scan' && pages.length) finishPdf();
     if (mode === 'read') stopLive();
     if (mode === 'video' && !rec) cleanupMic();
-    mode = m; document.body.dataset.mode = m; store.set('cc_mode', m);
+    mode = m; document.body.dataset.mode = m; store.set('cc_mode', m); togglePanel(false);
+    { const vfEl = $('#viewfinder'); vfEl.classList.remove('switching'); void vfEl.offsetWidth; vfEl.classList.add('switching'); }
     if (m === 'video') warmMic();
     paintStrip(); stopLoops(); startLoops(); showHint(HINTS[m]);
   }
@@ -1681,6 +1712,7 @@ Rules: For a visiting card or similar, put each detail in fields using labels su
   $('#vResize').addEventListener('click', onResize);
   $('#galImport').addEventListener('click', () => $('#importInput').click());
   $('#importInput').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) importPhotos(f); });
+  $('#setBtn').addEventListener('click', () => togglePanel());
   $('#sizeChip').addEventListener('click', async () => { const p = await pickSize({ title: 'Photo size', current: photoKB(), go: 'Use this size', note: 'Every new photo is saved at this size or smaller.' }); if (p) { store.set('cc_psize', String(p.kb)); paintSizeChip(); toast('Photos will be ' + (p.kb ? 'under ' + sizeLabel(p.kb) : 'original size'), 3000); } });
   $('#vqChip').addEventListener('click', () => { if (rec) return toast('Stop recording first'); store.set('cc_vq', vq() === 'low' ? 'high' : 'low'); paintVq(); toast(vq() === 'low' ? 'Lowest quality: small files' : 'Highest quality', 3000); });
   $('#enhNew').addEventListener('click', () => saveEnhanced(false));
