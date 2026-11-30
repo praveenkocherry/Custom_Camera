@@ -1299,9 +1299,9 @@ Rules: For a visiting card or similar, put each detail in fields using labels su
     if (ok) syncLatest();
   }
   /* keep the bottom-left thumbnail equal to the newest item that really exists */
-  let latestName = null, syncBusy = false;
+  let latestName = null, syncBusy = false, latestQueued = false;
   async function syncLatest() {
-    if (syncBusy) return; syncBusy = true;
+    if (syncBusy) { latestQueued = true; return; } syncBusy = true;
     try {
       const it = gal.items[0];
       if (!it) { latestName = null; $('#thumb').classList.remove('has'); $('#thumbImg').removeAttribute('src'); await idb.del('thumbs', '__latest').catch(() => { }); return; }
@@ -1313,15 +1313,24 @@ Rules: For a visiting card or similar, put each detail in fields using labels su
       if (!b) b = await idb.get('thumbs', it.name).catch(() => null);
       if (b) { latestName = it.name; await idb.put('thumbs', b, '__latest'); setLatest(b); }
       else { latestName = null; $('#thumb').classList.remove('has'); $('#thumbImg').removeAttribute('src'); await idb.del('thumbs', '__latest').catch(() => { }); }
-    } finally { syncBusy = false; }
+    } finally { syncBusy = false; if (latestQueued) { latestQueued = false; syncLatest(); } }
   }
+  /* Verify the thumbnail against Drive. Google may refuse a silent sign-in until the person touches the screen,
+     so if the check fails we retry on the first touch and whenever the app comes back to the front. */
+  let latestOk = false, latestArmed = false;
   async function refreshLatestFromDrive() {
-    if (!Drive.connected() || !navigator.onLine) return;
+    if (!Drive.connected() || !navigator.onLine) return false;
     try {
       const remote = []; (await Promise.all(KINDS.map(k => Drive.list(k)))).forEach(l => remote.push(...l));
-      gal.items = await mergeItems(remote); saveCache(); await syncLatest();
-    } catch (e) { console.warn(e); }
+      gal.items = await mergeItems(remote); saveCache(); await syncLatest(); latestOk = true; return true;
+    } catch (e) { console.warn(e); return false; }
   }
+  function armLatestRetry() {
+    if (latestArmed || latestOk) return; latestArmed = true;
+    const go = async () => { latestArmed = false; document.removeEventListener('pointerdown', go, true); if (!(await refreshLatestFromDrive())) armLatestRetry(); };
+    document.addEventListener('pointerdown', go, true);
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !rec && !live) { latestOk = false; refreshLatestFromDrive().then(ok => { if (!ok) armLatestRetry(); }); } });
   async function loadThumb(it, img, size = 240) {
     const local = async () => { const b = await idb.get('thumbs', it.name).catch(() => null); if (b) img.src = URL.createObjectURL(b); };
     if (!it.thumb || it.pending) return local();
@@ -1785,7 +1794,7 @@ Rules: For a visiting card or similar, put each detail in fields using labels su
     renderOnboard();
     const lt = await idb.get('thumbs', '__latest').catch(() => null);
     if (lt) setLatest(lt);
-    if (Drive.configured()) Drive.init().then(() => refreshLatestFromDrive()).catch(() => { });
+    if (Drive.configured()) Drive.init().then(() => refreshLatestFromDrive()).then(ok => { if (!ok) armLatestRetry(); }).catch(() => armLatestRetry());
     document.body.dataset.mode = mode; paintStrip(); if (mode === 'video') warmMic();
     if (await startCamera()) { showHint(HINTS[mode]); startLoops(); }
     flushQueue();
