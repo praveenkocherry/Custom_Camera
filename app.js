@@ -283,7 +283,7 @@
   const authMsg = e => { const m = String(e && e.message || ''); return /popup_closed|access_denied/.test(m) ? 'Sign-in was cancelled.' : /popup_failed/.test(m) ? 'Your browser blocked the Google window. Allow pop-ups and try again.' : /timeout/.test(m) ? 'Google did not answer. Check the internet and try again.' : 'Could not connect to Google.'; };
   function resetForNewAccount(keepToken) {
     Drive.forgetData(keepToken); gal.items = []; gal.trash = []; cachedList = [];
-    $('#thumb').classList.remove('has'); $('#thumbImg').removeAttribute('src');
+    $('#thumb').classList.remove('has'); $('#thumbImg').removeAttribute('src'); latestName = null; idb.del('thumbs', '__latest').catch(() => { });
   }
   async function connectDrive(opt = {}) {
     if (!Drive.configured()) { toast('Google sign-in is not set up yet'); return false; }
@@ -1296,8 +1296,31 @@ Rules: For a visiting card or similar, put each detail in fields using labels su
     gal.qr = (await idb.all('qrlog').catch(() => [])).sort((a, b) => b.time - a.time);
     gal.loading = false; renderGallery(); updateCloudChip();
     if (gal.section === 'trash') loadTrash();
-    if (ok && !gal.items.length) { $('#thumb').classList.remove('has'); $('#thumbImg').removeAttribute('src'); }
-    if (!$('#thumb').classList.contains('has') && gal.items[0]) { const img = new Image(); loadThumb(gal.items[0], $('#thumbImg'), 160).then(() => $('#thumb').classList.add('has')); }
+    if (ok) syncLatest();
+  }
+  /* keep the bottom-left thumbnail equal to the newest item that really exists */
+  let latestName = null, syncBusy = false;
+  async function syncLatest() {
+    if (syncBusy) return; syncBusy = true;
+    try {
+      const it = gal.items[0];
+      if (!it) { latestName = null; $('#thumb').classList.remove('has'); $('#thumbImg').removeAttribute('src'); await idb.del('thumbs', '__latest').catch(() => { }); return; }
+      if (it.name === latestName) return;
+      let b = null;
+      if (it.thumb && !it.pending) {
+        try { const tok = await Drive.getToken(); const r = await fetch(it.thumb.replace(/=s\d+$/, '=s160'), { headers: { Authorization: 'Bearer ' + tok } }); if (r.ok) b = await r.blob(); } catch { }
+      }
+      if (!b) b = await idb.get('thumbs', it.name).catch(() => null);
+      if (b) { latestName = it.name; await idb.put('thumbs', b, '__latest'); setLatest(b); }
+      else { latestName = null; $('#thumb').classList.remove('has'); $('#thumbImg').removeAttribute('src'); await idb.del('thumbs', '__latest').catch(() => { }); }
+    } finally { syncBusy = false; }
+  }
+  async function refreshLatestFromDrive() {
+    if (!Drive.connected() || !navigator.onLine) return;
+    try {
+      const remote = []; (await Promise.all(KINDS.map(k => Drive.list(k)))).forEach(l => remote.push(...l));
+      gal.items = await mergeItems(remote); saveCache(); await syncLatest();
+    } catch (e) { console.warn(e); }
   }
   async function loadThumb(it, img, size = 240) {
     const local = async () => { const b = await idb.get('thumbs', it.name).catch(() => null); if (b) img.src = URL.createObjectURL(b); };
@@ -1450,7 +1473,7 @@ Rules: For a visiting card or similar, put each detail in fields using labels su
   async function deleteItems(its) {
     let failed = 0;
     for (const it of its) { try { await trashItem(it); } catch { failed++; } }
-    saveCache(); renderGallery(); updateCloudChip();
+    saveCache(); renderGallery(); updateCloudChip(); syncLatest();
     if (failed) alertMsg('Could not delete ' + failed + ' item' + (failed > 1 ? 's' : ''));
     const done = its.filter(i => !gal.items.includes(i));
     if (done.length) showUndo(done);
@@ -1762,7 +1785,7 @@ Rules: For a visiting card or similar, put each detail in fields using labels su
     renderOnboard();
     const lt = await idb.get('thumbs', '__latest').catch(() => null);
     if (lt) setLatest(lt);
-    if (Drive.configured()) Drive.init().catch(() => { });
+    if (Drive.configured()) Drive.init().then(() => refreshLatestFromDrive()).catch(() => { });
     document.body.dataset.mode = mode; paintStrip(); if (mode === 'video') warmMic();
     if (await startCamera()) { showHint(HINTS[mode]); startLoops(); }
     flushQueue();
